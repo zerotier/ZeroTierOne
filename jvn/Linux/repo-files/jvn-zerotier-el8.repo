@@ -1,0 +1,7 @@
+[jvn-zerotier]
+name=JVN ZeroTier One (RHEL / CentOS Stream / Rocky Linux / AlmaLinux 8)
+baseurl=https://jvn-release.jsnowly.com/Linux/el/8/$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://jvn-release.jsnowly.com/Linux/RPM-GPG-KEY-jvn

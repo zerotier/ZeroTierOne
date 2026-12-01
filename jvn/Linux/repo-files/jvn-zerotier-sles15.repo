@@ -1,0 +1,8 @@
+[jvn-zerotier]
+name=JVN ZeroTier One (SUSE Linux Enterprise 15)
+enabled=1
+autorefresh=1
+baseurl=https://jvn-release.jsnowly.com/Linux/sles/15/$basearch/
+gpgcheck=1
+gpgkey=https://jvn-release.jsnowly.com/Linux/RPM-GPG-KEY-jvn
+type=rpm-md
