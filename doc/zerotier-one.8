@@ -93,6 +93,9 @@ Caches the public identity of every peer ZeroTier has spoken with in the last 60
 .IP \(bu 2
 \fBnetworks\.d\fP (directory):
 This caches network configurations and certificate information for networks you belong to\. ZeroTier scans this directory for <network ID>\|\.conf files on startup to recall its networks, so "touch"ing an empty <network ID>\|\.conf file in this directory is a way of pre\-configuring ZeroTier to join a specific network on startup without using the API\. If the config file is empty ZeroTIer will just fetch it from the network's controller\.
+.IP \(bu 2
+\fBlocal\.conf\fP:
+Optional JSON configuration for the local node\. This file does not exist by default and does not need to\. It can specify trusted paths, physical path hints and blacklists, management access, and various service settings (for example the \fBv6extraAddresses\fP setting, which adds explicit extra 6PLANE IPv6 addresses per network)\. See the "Settings available in \fBlocal\.conf\fP" section of the service documentation for the full list\.
 
 .RE
 .SH COPYRIGHT

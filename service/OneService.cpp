@@ -957,6 +957,11 @@ class OneServiceImpl : public OneService {
 	std::vector<InetAddress> _globalV6Blacklist;
 	std::vector<InetAddress> _allowManagementFrom;
 	std::vector<std::string> _interfacePrefixBlacklist;
+	// Explicit extra 6PLANE host offsets to add per network, keyed by network ID
+	// (from settings.v6extraAddresses in local.conf). Each entry is the host portion
+	// (bytes 10-14) of the 6PLANE address, e.g. "::2"; the network prefix and node
+	// identity are filled in locally so the same file works on every node.
+	std::map<uint64_t, std::vector<uint64_t> > _v6extraAddresses;
 	Mutex _localConfig_m;
 
 	std::vector<InetAddress> explicitBind;
@@ -3289,6 +3294,32 @@ class OneServiceImpl : public OneService {
 			}
 		}
 
+		_v6extraAddresses.clear();
+		json& v6extra = settings["v6extraAddresses"];
+		if (v6extra.is_object()) {
+			for (json::iterator ve(v6extra.begin()); ve != v6extra.end(); ++ve) {
+				const std::string nwidStr = ve.key();
+				const uint64_t nwid = Utils::hexStrToU64(nwidStr.c_str());
+				if ((nwidStr.length() == ZT_ADDRESS_LENGTH_HEX) && (nwid != 0ULL) && (ve.value().is_array())) {
+					std::vector<uint64_t>& offsets = _v6extraAddresses[nwid];
+					for (unsigned long i = 0; i < ve.value().size(); ++i) {
+						const std::string s = OSUtils::jsonString(ve.value()[i], "");
+						// Entries must be explicit host offsets written as "::N" (hexadecimal, the
+						// low 16 bits / last IPv6 segment of the 6PLANE address). Bare "N" is rejected
+						// so the IPv6/hexadecimal meaning is unambiguous. Offsets are limited to
+						// 0x0001-0xffff; 0 is the base address already assigned by the controller.
+						if ((s.size() >= 3) && (s.size() <= 6) && (s[0] == ':') && (s[1] == ':')) {
+							const uint64_t offset = Utils::hexStrToU64(s.c_str() + 2);
+							if ((offset >= 0x0001ULL) && (offset <= 0xffffULL))
+								offsets.push_back(offset);
+						}
+					}
+					if (offsets.empty())
+						_v6extraAddresses.erase(nwid);
+				}
+			}
+		}
+
 		bool enableMetrics = OSUtils::jsonBool(settings["enableMetrics"], false);
 		if (enableMetrics) {
 			prometheus::simpleapi::saver.set_registry(prometheus::simpleapi::registry_ptr);
@@ -3403,6 +3434,24 @@ class OneServiceImpl : public OneService {
 				if (checkIfManagedIsAllowed(n, *ii))
 					newManagedIps.push_back(*ii);
 			}
+
+			// Add explicit extra 6PLANE addresses configured in local.conf for this network.
+			// Each entry is a host offset into this node's /80 of the network's 6PLANE /40;
+			// the network prefix and node identity are applied here so the same config file
+			// works on every system.
+			{
+				const uint64_t nwid = n.config().nwid;
+				std::map<uint64_t, std::vector<uint64_t> >::const_iterator ve = _v6extraAddresses.find(nwid);
+				if (ve != _v6extraAddresses.end()) {
+					const uint64_t myAddr = _node->identity().address().toInt();
+					for (std::vector<uint64_t>::const_iterator it(ve->second.begin()); it != ve->second.end(); ++it) {
+						const InetAddress extra(InetAddress::makeIpv66plane(nwid, myAddr, *it));
+						if (checkIfManagedIsAllowed(n, extra))
+							newManagedIps.push_back(extra);
+					}
+				}
+			}
+
 			std::sort(newManagedIps.begin(), newManagedIps.end());
 			newManagedIps.erase(std::unique(newManagedIps.begin(), newManagedIps.end()), newManagedIps.end());
 

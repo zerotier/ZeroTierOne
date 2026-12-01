@@ -41,6 +41,9 @@ Settings available in `local.conf` (this is not valid JSON, and JSON does not al
 		"allowManagementFrom": [ "NETWORK/bits", ...] |null, /* If non-NULL, allow JSON/HTTP management from this IP network. Default is 127.0.0.1 only. */
 		"bind": [ "ip",... ], /* If present and non-null, bind to these IPs instead of to each interface (wildcard IP allowed) */
 		"allowTcpFallbackRelay": true|false, /* Allow or disallow establishment of TCP relay connections (true by default) */
+		"v6extraAddresses": { /* Explicit extra IPv6 6PLANE host offsets to add per network, keyed by network ID */
+			"##########": [ "::2", "::3" ] /* Host offsets ::1-::ffff (hex); prefix + node identity are filled in locally */
+		},
 		"enableMetrics": true|false /* If true, enable the collection of metrics in metrics.prom. */
 	}
 }
@@ -69,10 +72,27 @@ An example `local.conf`:
 	},
 	"settings": {
 		"softwareUpdate": "apply",
-		"softwareUpdateChannel": "release"
+		"softwareUpdateChannel": "release",
+		"v6extraAddresses": {
+			"feedbeef12": [ "::2", "::3", "::7" ]
+		}
 	}
 }
 ```
+
+A minimal `local.conf` that only adds extra 6PLANE addresses:
+
+```javascript
+{
+	"settings": {
+		"v6extraAddresses": {
+			"feedbeef12": [ "::1", "::2", "::3" ]
+		}
+	}
+}
+```
+
+For the network whose ID is `feedbeef12`, this adds three extra 6PLANE IPv6 addresses to this node in addition to the one the controller already assigns. Each entry is a *host offset* into this node's own `/80` of the network's 6PLANE `/40`: the network prefix and this node's ZeroTier address are filled in locally, so the same `local.conf` file can be shared verbatim across systems that should each get the same set of host addresses. Offsets must be written as `::N` and are hexadecimal, matching IPv6 segment notation (so `::10` is `0x10`, i.e. 16). Offsets are limited to `::1`–`::ffff`; `::0` is not valid as an extra (it is the base address already assigned).
 
 ### Network Virtualization Service API
 
