@@ -740,8 +740,12 @@ struct InetAddress : public sockaddr_storage {
 
 	/**
 	 * Compute a private IPv6 "6plane" unicast address from network ID and ZeroTier address
+	 *
+	 * @param nwid 64-bit network ID
+	 * @param zeroTierAddress 40-bit device address (in the least significant 40 bits)
+	 * @param subnet 40-bit host selector written into bytes 10-14 of the address; 0 yields the base (::1) address
 	 */
-	static InetAddress makeIpv66plane(uint64_t nwid, uint64_t zeroTierAddress);
+	static InetAddress makeIpv66plane(uint64_t nwid, uint64_t zeroTierAddress, uint64_t subnet = 0);
 };
 
 }	// namespace ZeroTier

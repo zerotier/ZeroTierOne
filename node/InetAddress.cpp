@@ -512,7 +512,7 @@ InetAddress InetAddress::makeIpv6rfc4193(uint64_t nwid, uint64_t zeroTierAddress
 	return r;
 }
 
-InetAddress InetAddress::makeIpv66plane(uint64_t nwid, uint64_t zeroTierAddress)
+InetAddress InetAddress::makeIpv66plane(uint64_t nwid, uint64_t zeroTierAddress, uint64_t subnet)
 {
 	nwid ^= (nwid >> 32);
 	InetAddress r;
@@ -528,6 +528,11 @@ InetAddress InetAddress::makeIpv66plane(uint64_t nwid, uint64_t zeroTierAddress)
 	sin6->sin6_addr.s6_addr[7] = (uint8_t)(zeroTierAddress >> 16);
 	sin6->sin6_addr.s6_addr[8] = (uint8_t)(zeroTierAddress >> 8);
 	sin6->sin6_addr.s6_addr[9] = (uint8_t)zeroTierAddress;
+	sin6->sin6_addr.s6_addr[10] = (uint8_t)(subnet >> 32);
+	sin6->sin6_addr.s6_addr[11] = (uint8_t)(subnet >> 24);
+	sin6->sin6_addr.s6_addr[12] = (uint8_t)(subnet >> 16);
+	sin6->sin6_addr.s6_addr[13] = (uint8_t)(subnet >> 8);
+	sin6->sin6_addr.s6_addr[14] = (uint8_t)subnet;
 	sin6->sin6_addr.s6_addr[15] = 0x01;
 	sin6->sin6_port = Utils::hton((uint16_t)40);
 	return r;

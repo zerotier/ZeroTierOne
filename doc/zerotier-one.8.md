@@ -86,6 +86,9 @@ These are found in the service's working directory.
  * `networks.d` (directory):
    This caches network configurations and certificate information for networks you belong to. ZeroTier scans this directory for <network ID>.conf files on startup to recall its networks, so "touch"ing an empty <network ID>.conf file in this directory is a way of pre-configuring ZeroTier to join a specific network on startup without using the API. If the config file is empty ZeroTIer will just fetch it from the network's controller.
 
+ * `local.conf`:
+   Optional JSON configuration for the local node. This file does not exist by default and does not need to. It can specify trusted paths, physical path hints and blacklists, management access, and various service settings (for example the `v6extraAddresses` setting, which adds explicit extra 6PLANE IPv6 addresses per network). See the "Settings available in `local.conf`" section of the service documentation for the full list.
+
 ## COPYRIGHT
 
 (c)2011-2016 ZeroTier, Inc. -- https://www.zerotier.com/ -- https://github.com/zerotier
