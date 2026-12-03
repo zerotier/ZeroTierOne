@@ -32,7 +32,7 @@ class NetBSDEthernetTap : public EthernetTap {
 		unsigned int metric,
 		uint64_t nwid,
 		const char* friendlyName,
-		void (*handler)(void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int),
+		void (*handler)(void*, void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int),
 		void* arg);
 
 	virtual ~NetBSDEthernetTap();
@@ -45,6 +45,7 @@ class NetBSDEthernetTap : public EthernetTap {
 	virtual void put(const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len);
 	virtual std::string deviceName() const;
 	virtual void setFriendlyName(const char* friendlyName);
+	virtual void setMtu(unsigned int mtu);
 	virtual void scanMulticastGroups(std::vector<MulticastGroup>& added, std::vector<MulticastGroup>& removed);
 	virtual void setDns(const char* domain, const std::vector<InetAddress>& servers)
 	{
@@ -53,7 +54,7 @@ class NetBSDEthernetTap : public EthernetTap {
 	void threadMain() throw();
 
   private:
-	void (*_handler)(void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int);
+	void (*_handler)(void*, void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int);
 	void* _arg;
 	uint64_t _nwid;
 	Thread _thread;

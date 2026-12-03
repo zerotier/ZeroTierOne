@@ -65,11 +65,18 @@ struct ifma_msghdr {
 };
 
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern int getifaddrs(struct ifaddrs **);
 extern void freeifaddrs(struct ifaddrs *);
 extern int getifmaddrs(struct ifmaddrs **);
 extern void freeifmaddrs(struct ifmaddrs *);
 #include "freebsd_getifmaddrs.c"
 
+#ifdef __cplusplus
+}
+#endif
 
 #endif

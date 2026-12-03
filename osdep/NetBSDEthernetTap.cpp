@@ -61,7 +61,7 @@ NetBSDEthernetTap::NetBSDEthernetTap(
 	unsigned int metric,
 	uint64_t nwid,
 	const char* friendlyName,
-	void (*handler)(void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int),
+	void (*handler)(void*, void*, uint64_t, const MAC&, const MAC&, unsigned int, unsigned int, const void*, unsigned int),
 	void* arg)
 	: _handler(handler)
 	, _arg(arg)
@@ -83,10 +83,10 @@ NetBSDEthernetTap::NetBSDEthernetTap(
 	// we can create /dev/tap*
 	std::vector<std::string> devFiles(OSUtils::listDirectory("/dev"));
 	for (int i = 9993; i < (9993 + 128); ++i) {
-		Utils::snprintf(tmpdevname, sizeof(tmpdevname), "tap%d", i);
-		Utils::snprintf(devpath, sizeof(devpath), "/dev/%s", tmpdevname);
+		OSUtils::ztsnprintf(tmpdevname, sizeof(tmpdevname), "tap%d", i);
+		OSUtils::ztsnprintf(devpath, sizeof(devpath), "/dev/%s", tmpdevname);
 		if (std::find(devFiles.begin(), devFiles.end(), std::string(tmpdevname)) == devFiles.end()) {
-			long cpid = (long)vfork();
+			long cpid = (long)fork();
 			if (cpid == 0) {
 				::execl("/sbin/ifconfig", "/sbin/ifconfig", tmpdevname, "create", (const char*)0);
 				::_exit(-1);
@@ -98,7 +98,7 @@ NetBSDEthernetTap::NetBSDEthernetTap(
 			else
 				throw std::runtime_error("fork() failed");
 
-			cpid = (long)vfork();
+			cpid = (long)fork();
 			if (cpid == 0) {
 				string tmp;
 				sprintf((char*)tmp.c_str(), "%d", i);
@@ -140,10 +140,10 @@ NetBSDEthernetTap::NetBSDEthernetTap(
 	}
 
 	// Configure MAC address and MTU, bring interface up
-	Utils::snprintf(ethaddr, sizeof(ethaddr), "%.2x:%.2x:%.2x:%.2x:%.2x:%.2x", (int)mac[0], (int)mac[1], (int)mac[2], (int)mac[3], (int)mac[4], (int)mac[5]);
-	Utils::snprintf(mtustr, sizeof(mtustr), "%u", _mtu);
-	Utils::snprintf(metstr, sizeof(metstr), "%u", _metric);
-	long cpid = (long)vfork();
+	OSUtils::ztsnprintf(ethaddr, sizeof(ethaddr), "%.2x:%.2x:%.2x:%.2x:%.2x:%.2x", (int)mac[0], (int)mac[1], (int)mac[2], (int)mac[3], (int)mac[4], (int)mac[5]);
+	OSUtils::ztsnprintf(mtustr, sizeof(mtustr), "%u", _mtu);
+	OSUtils::ztsnprintf(metstr, sizeof(metstr), "%u", _metric);
+	long cpid = (long)fork();
 	if (cpid == 0) {
 		::execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), "link", ethaddr, "mtu", mtustr, "metric", metstr, "up", (const char*)0);
 		::_exit(-1);
@@ -159,7 +159,7 @@ NetBSDEthernetTap::NetBSDEthernetTap(
 
 	// ifconfig link seems to be different from address
 	// https://wiki.netbsd.org/tutorials/faking_a_mac_address/
-	cpid = (long)vfork();
+	cpid = (long)fork();
 	if (cpid == 0) {
 		string cmdline = "net.link.tap." + string(_dev);
 		cmdline += "=" + string(ethaddr);
@@ -191,7 +191,7 @@ NetBSDEthernetTap::~NetBSDEthernetTap()
 	::close(_shutdownSignalPipe[0]);
 	::close(_shutdownSignalPipe[1]);
 
-	long cpid = (long)vfork();
+	long cpid = (long)fork();
 	if (cpid == 0) {
 		::execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), "destroy", (const char*)0);
 		::_exit(-1);
@@ -201,7 +201,7 @@ NetBSDEthernetTap::~NetBSDEthernetTap()
 		::waitpid(cpid, &exitcode, 0);
 	}
 
-	cpid = (long)vfork();
+	cpid = (long)fork();
 	if (cpid == 0) {
 		string tmp = "/dev/";
 		tmp += _dev.c_str();
@@ -228,9 +228,10 @@ bool NetBSDEthernetTap::enabled() const
 
 static bool ___removeIp(const std::string& _dev, const InetAddress& ip)
 {
-	long cpid = (long)vfork();
+	long cpid = (long)fork();
 	if (cpid == 0) {
-		execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), "inet", ip.toIpString().c_str(), "-alias", (const char*)0);
+		char ipbuf[64];
+		execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), "inet", ip.toIpString(ipbuf), "-alias", (const char*)0);
 		_exit(-1);
 	}
 	else if (cpid > 0) {
@@ -258,9 +259,10 @@ bool NetBSDEthernetTap::addIp(const InetAddress& ip)
 		}
 	}
 
-	long cpid = (long)vfork();
+	long cpid = (long)fork();
 	if (cpid == 0) {
-		::execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), ip.isV4() ? "inet" : "inet6", ip.toString().c_str(), "alias", (const char*)0);
+		char ipbuf[64];
+		::execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), ip.isV4() ? "inet" : "inet6", ip.toString(ipbuf), "alias", (const char*)0);
 		::_exit(-1);
 	}
 	else if (cpid > 0) {
@@ -341,6 +343,24 @@ std::string NetBSDEthernetTap::deviceName() const
 
 void NetBSDEthernetTap::setFriendlyName(const char* friendlyName)
 {
+}
+
+void NetBSDEthernetTap::setMtu(unsigned int mtu)
+{
+	if (mtu != _mtu) {
+		_mtu = mtu;
+		char tmp[64];
+		OSUtils::ztsnprintf(tmp, sizeof(tmp), "%u", mtu);
+		long cpid = (long)fork();
+		if (cpid == 0) {
+			::execl("/sbin/ifconfig", "/sbin/ifconfig", _dev.c_str(), "mtu", tmp, (const char*)0);
+			::_exit(-1);
+		}
+		else if (cpid > 0) {
+			int exitcode = -1;
+			::waitpid(cpid, &exitcode, 0);
+		}
+	}
 }
 
 void NetBSDEthernetTap::scanMulticastGroups(std::vector<MulticastGroup>& added, std::vector<MulticastGroup>& removed)
@@ -469,7 +489,7 @@ void NetBSDEthernetTap::threadMain() throw()
 						from.setTo(getBuf + 6, 6);
 						unsigned int etherType = ntohs(((const uint16_t*)getBuf)[6]);
 						// TODO: VLAN support
-						_handler(_arg, _nwid, from, to, etherType, 0, (const void*)(getBuf + 14), r - 14);
+						_handler(_arg, (void*)0, _nwid, from, to, etherType, 0, (const void*)(getBuf + 14), r - 14);
 					}
 
 					r = 0;

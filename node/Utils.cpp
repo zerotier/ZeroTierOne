@@ -101,7 +101,7 @@ Utils::ARMCapabilities::ARMCapabilities() noexcept
 	this->sha1 = true;
 	this->sha2 = true;
 
-#else
+#elif defined(__LINUX__) || defined(__FreeBSD__)
 
 #ifdef HWCAP2_AES
 	if (sizeof(void*) == 4) {
@@ -122,6 +122,21 @@ Utils::ARMCapabilities::ARMCapabilities() noexcept
 		this->sha2 = (hwcaps & HWCAP_SHA2) != 0;
 #ifdef HWCAP2_AES
 	}
+#endif
+
+#else
+
+	// No auxv probe; use compiler ACLE feature macros.
+#ifdef __ARM_FEATURE_AES
+	this->aes = true;
+	this->pmull = true;
+#endif
+#ifdef __ARM_FEATURE_CRC32
+	this->crc32 = true;
+#endif
+#ifdef __ARM_FEATURE_SHA2
+	this->sha1 = true;
+	this->sha2 = true;
 #endif
 
 #endif	 // __APPLE__

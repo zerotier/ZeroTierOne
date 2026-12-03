@@ -543,7 +543,12 @@ elseif(APPLE)
 else()
     # Linux / BSD: native host build.
     set(RUSTYBITS_LIB ${PROJ_DIR}/rustybits/target/release/librustybits.a)
-    set(RUSTYBITS_BUILD_COMMAND cd ${PROJ_DIR}/rustybits && cargo build --release)
+    # zeroidc is unsupported on the BSDs
+    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CMAKE_SYSTEM_NAME STREQUAL "OpenBSD" OR CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
+        set(RUSTYBITS_BUILD_COMMAND cd ${PROJ_DIR}/rustybits && cargo build --release --no-default-features)
+    else()
+        set(RUSTYBITS_BUILD_COMMAND cd ${PROJ_DIR}/rustybits && cargo build --release)
+    endif()
 endif()
 set(RUSTYBITS_INCLUDE_DIR ${PROJ_DIR}/rustybits/target)
 
