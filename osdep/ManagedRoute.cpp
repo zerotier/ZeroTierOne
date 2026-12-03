@@ -99,6 +99,11 @@ struct _RTE {
 #ifdef __BSD__	 // ------------------------------------------------------------
 #define ZT_ROUTING_SUPPORT_FOUND 1
 
+// NetBSD dropped RTF_LLINFO; no-op it.
+#ifndef RTF_LLINFO
+#define RTF_LLINFO 0
+#endif
+
 #ifndef ZT_SDK
 static std::vector<_RTE> _getRTEs(const InetAddress& target, bool contains)
 {
