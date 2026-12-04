@@ -4446,8 +4446,11 @@ class OneServiceImpl : public OneService {
 							tc->sock = (PhySocket*)0;	// set in connect handler
 							tc->messageSize = 0;
 							bool connected = false;
-							_phy.tcpConnect(
-								reinterpret_cast<const struct sockaddr*>(&addr), connected, (void*)tc, true);
+							if (! _phy.tcpConnect(
+									reinterpret_cast<const struct sockaddr*>(&addr), connected, (void*)tc, true)) {
+								void* uptr = (void*)tc;
+								phyOnTcpClose((PhySocket*)0, &uptr);
+							}
 						}
 					}
 					_lastSendToGlobalV4 = now;
