@@ -2046,6 +2046,31 @@ ZT_SDK_API int ZT_Node_addLocalInterfaceAddress(ZT_Node* node, const struct sock
 ZT_SDK_API void ZT_Node_clearLocalInterfaceAddresses(ZT_Node* node);
 
 /**
+ * Reset all physical paths after the host's network has changed
+ *
+ * Call this when the host's underlying network changes, e.g. a phone moving
+ * between Wi-Fi and cellular. Otherwise paths that died with the old network
+ * stay preferred over relaying until ZT_PEER_PATH_EXPIRATION.
+ *
+ * Every path is expired and probed, through its own local socket and through
+ * local socket -1, which the host should map to its current socket. A path is
+ * used again once it receives a packet. Until then traffic is relayed if a
+ * relay is reachable; otherwise a reset path is still used as a last resort.
+ * Reset paths are kept and probed (also through local socket -1) until
+ * ZT_PEER_PATH_EXPIRATION after their last receive, so an address unreachable
+ * from the new network is still tried after switching back. Peers with a ready (multipath) bond keep using the
+ * bond's own path selection.
+ *
+ * Packets still arriving through the old network should be reported under a
+ * different local socket than packets arriving through the new one.
+ *
+ * @param node Node instance
+ * @param tptr Thread pointer to pass to functions/callbacks resulting from this call
+ * @param now Current clock in milliseconds
+ */
+ZT_SDK_API void ZT_Node_resetPhysicalPaths(ZT_Node* node, void* tptr, int64_t now);
+
+/**
  * Send a VERB_USER_MESSAGE to another ZeroTier node
  *
  * There is no delivery guarantee here. Failure can occur if the message is

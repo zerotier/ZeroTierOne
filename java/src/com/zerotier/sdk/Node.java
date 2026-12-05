@@ -331,6 +331,15 @@ public class Node {
     }
 
     /**
+     * Reset all physical paths after the device's network has changed
+     *
+     * @param now Current clock in milliseconds
+     */
+    public void resetPhysicalPaths(long now) {
+        resetPhysicalPaths(nodeId, now);
+    }
+
+    /**
      * Get the status of this node
      *
      * @return @{link NodeStatus} struct with the current node status.
@@ -443,6 +452,8 @@ public class Node {
             long moonWorldId);
 
     private native long address(long nodeId);
+
+    private native void resetPhysicalPaths(long nodeId, long now);
 
     private native NodeStatus status(long nodeId);
 

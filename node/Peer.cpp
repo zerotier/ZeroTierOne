@@ -120,7 +120,7 @@ void Peer::received(
 					}
 					// If same address on same interface then don't learn unless existing path isn't alive (prevents learning loop)
 					if (_paths[i].p->address().ipsEqual(path->address()) && _paths[i].p->localSocket() == path->localSocket()) {
-						if (_paths[i].p->alive(now) && ! _bond) {
+						if (_paths[i].p->alive(now) && ((now - _paths[i].lr) < ZT_PEER_PATH_EXPIRATION) && ! _bond) {
 							havePath = true;
 							break;
 						}
@@ -149,7 +149,7 @@ void Peer::received(
 						}
 						if (_paths[i].p->address().ipsEqual(path->address())) {
 							if (_paths[i].p->localSocket() == path->localSocket()) {
-								if (! _paths[i].p->alive(now)) {
+								if ((! _paths[i].p->alive(now)) || ((now - _paths[i].lr) >= ZT_PEER_PATH_EXPIRATION)) {
 									replacePath = i;
 									break;
 								}
@@ -568,10 +568,17 @@ unsigned int Peer::doPingAndKeepalive(void* tPtr, int64_t now)
 		bool deletionOccurred = false;
 		for (unsigned int i = 0; i < ZT_MAX_PEER_NETWORK_PATHS; ++i) {
 			if (_paths[i].p) {
-				// Clean expired and reduced priority paths
-				if (((now - _paths[i].lr) < ZT_PEER_PATH_EXPIRATION) && (_paths[i].priority == maxPriority)) {
+				// Clean expired and reduced priority paths, but keep probing a reset path (lr == 0, see
+				// resetWithinScope()) until it has been silent for ZT_PEER_PATH_EXPIRATION
+				const bool reset = (_paths[i].lr == 0) && (_paths[i].p->age(now) < ZT_PEER_PATH_EXPIRATION);
+				if ((((now - _paths[i].lr) < ZT_PEER_PATH_EXPIRATION) || reset)
+					&& (_paths[i].priority == maxPriority)) {
 					if ((sendFullHello) || (_paths[i].p->needsHeartbeat(now))) {
 						attemptToContactAt(tPtr, _paths[i].p->localSocket(), _paths[i].p->address(), now, sendFullHello);
+						if ((reset) && (_paths[i].p->localSocket() != -1)) {
+							// its own socket may belong to a network the host has left (see resetAllPaths())
+							attemptToContactAt(tPtr, -1, _paths[i].p->address(), now, sendFullHello);
+						}
 						_paths[i].p->sent(now);
 						sent |= (_paths[i].p->address().ss_family == AF_INET) ? 0x1 : 0x2;
 					}
@@ -677,6 +684,24 @@ void Peer::resetWithinScope(void* tPtr, InetAddress::IpScope scope, int inetAddr
 				_paths[i].p->sent(now);
 				_paths[i].lr = 0;	// path will not be used unless it speaks again
 			}
+		}
+		else {
+			break;
+		}
+	}
+}
+
+void Peer::resetAllPaths(void* tPtr, int64_t now)
+{
+	Mutex::Lock _l(_paths_m);
+	for (unsigned int i = 0; i < ZT_MAX_PEER_NETWORK_PATHS; ++i) {
+		if (_paths[i].p) {
+			attemptToContactAt(tPtr, _paths[i].p->localSocket(), _paths[i].p->address(), now, false);
+			if (_paths[i].p->localSocket() != -1) {
+				attemptToContactAt(tPtr, -1, _paths[i].p->address(), now, false);
+			}
+			_paths[i].p->sent(now);
+			_paths[i].lr = 0;	// path will not be used unless it speaks again
 		}
 		else {
 			break;

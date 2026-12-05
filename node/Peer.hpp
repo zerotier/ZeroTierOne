@@ -274,6 +274,19 @@ class Peer {
 	void resetWithinScope(void* tPtr, InetAddress::IpScope scope, int inetAddressFamily, int64_t now);
 
 	/**
+	 * Reset all paths regardless of scope or address family
+	 *
+	 * Like resetWithinScope(), but for every path. A path whose local socket is
+	 * not -1 is also probed through local socket -1, here and by keepalives
+	 * until it answers, as its own socket may belong to a network the host has
+	 * left.
+	 *
+	 * @param tPtr Thread pointer to be handed through to any callbacks called as a result of this call
+	 * @param now Current time
+	 */
+	void resetAllPaths(void* tPtr, int64_t now);
+
+	/**
 	 * @param now Current time
 	 * @return All known paths to this peer
 	 */
