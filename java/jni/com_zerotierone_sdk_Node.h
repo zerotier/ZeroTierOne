@@ -97,6 +97,14 @@ JNIEXPORT jlong JNICALL Java_com_zerotier_sdk_Node_address
 
 /*
  * Class:     com_zerotier_sdk_Node
+ * Method:    resetPhysicalPaths
+ * Signature: (JJ)V
+ */
+JNIEXPORT void JNICALL Java_com_zerotier_sdk_Node_resetPhysicalPaths
+  (JNIEnv *, jobject, jlong, jlong);
+
+/*
+ * Class:     com_zerotier_sdk_Node
  * Method:    status
  * Signature: (J)Lcom/zerotier/sdk/NodeStatus;
  */
