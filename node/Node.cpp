@@ -261,7 +261,7 @@ class _PingPeersThatNeedPing {
 			int roleBasedTimerScale = (role == ZT_PEER_ROLE_LEAF) ? 2 : 16;
 
 			// Unless we don't any have paths to the roots, then we shouldn't wait a long time to contact them
-			bool hasPaths = p->paths(RR->node->now()).size() > 0;
+			bool hasPaths = (bool)p->getAppropriatePath(_now, false);
 			roleBasedTimerScale = (role != ZT_PEER_ROLE_LEAF && ! hasPaths) ? 0 : roleBasedTimerScale;
 
 			if ((RR->node->now() - p->lastSentFullHello()) <= (ZT_PATH_HEARTBEAT_PERIOD * roleBasedTimerScale)) {
@@ -692,6 +692,27 @@ void Node::clearLocalInterfaceAddresses()
 {
 	Mutex::Lock _l(_directPaths_m);
 	_directPaths.clear();
+}
+
+namespace {
+struct _ResetAllPeerPaths {
+	_ResetAllPeerPaths(void* tPtr, int64_t now) : _tPtr(tPtr), _now(now)
+	{
+	}
+	inline void operator()(Topology& t, const SharedPtr<Peer>& p)
+	{
+		p->resetAllPaths(_tPtr, _now);
+	}
+	void* _tPtr;
+	int64_t _now;
+};
+}	// anonymous namespace
+
+void Node::resetPhysicalPaths(void* tPtr, int64_t now)
+{
+	_now = now;
+	_ResetAllPeerPaths rset(tPtr, now);
+	RR->topology->eachPeer<_ResetAllPeerPaths&>(rset);
 }
 
 int Node::sendUserMessage(void* tptr, uint64_t dest, uint64_t typeId, const void* data, unsigned int len)
@@ -1143,6 +1164,15 @@ void ZT_Node_clearLocalInterfaceAddresses(ZT_Node* node)
 {
 	try {
 		reinterpret_cast<ZeroTier::Node*>(node)->clearLocalInterfaceAddresses();
+	}
+	catch (...) {
+	}
+}
+
+void ZT_Node_resetPhysicalPaths(ZT_Node* node, void* tptr, int64_t now)
+{
+	try {
+		reinterpret_cast<ZeroTier::Node*>(node)->resetPhysicalPaths(tptr, now);
 	}
 	catch (...) {
 	}

@@ -24,13 +24,18 @@
 #include "node/RuntimeEnvironment.hpp"
 #include "node/SHA512.hpp"
 #include "node/Salsa20.hpp"
+#include "node/Topology.hpp"
 #include "node/Utils.hpp"
+#include "node/World.hpp"
 #include "osdep/OSUtils.hpp"
 #include "osdep/Phy.hpp"
 #include "osdep/PortMapper.hpp"
 #include "osdep/Thread.hpp"
 
+#include <deque>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <stdexcept>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1192,6 +1197,320 @@ static int testPacket()
 	return 0;
 }
 
+static int testResetPhysicalPaths()
+{
+	std::cout << "[reset paths] Testing recovery after a local network change... " << std::flush;
+	struct Endpoint {
+		InetAddress address;
+		std::map<ZT_StateObjectType, std::string> state;
+		std::deque<std::pair<InetAddress, Packet> > incoming;
+		std::vector<Endpoint*> remotes;
+		bool root = false;
+		bool direct = true;
+		bool offline = false;
+		bool noRoot = false;   // the root is unreachable from this endpoint
+		int64_t socket = 1;	   // current local socket; sends through any other (retired) socket are lost
+		InetAddress lastRoute;
+		uint64_t receivedFrame = 0;
+		std::unique_ptr<Node> node;
+	};
+	const auto require = [](bool passed, const char* message) {
+		if (! passed) {
+			throw std::runtime_error(message);
+		}
+	};
+	try {
+		int64_t now = 1000000;
+		Endpoint root { InetAddress("198.51.100.1/9993") }, sender { InetAddress("192.0.2.1/9993") },
+			receiver { InetAddress("192.0.2.2/9993") };
+		root.root = true;
+		root.state[ZT_STATE_OBJECT_IDENTITY_SECRET] = KNOWN_GOOD_IDENTITY;
+		const ECC::Pair key = ECC::generate();
+		World::Root worldRoot { Identity(KNOWN_GOOD_IDENTITY), { root.address } };
+		Buffer<ZT_WORLD_MAX_SERIALIZED_LENGTH> planet;
+		World::make(World::TYPE_PLANET, 1, now, key.pub, { worldRoot }, key).serialize(planet);
+
+		ZT_Node_Callbacks callbacks {};
+		callbacks.stateGetFunction = [](ZT_Node*, void* user, void*, ZT_StateObjectType type, const uint64_t[2],
+										void* buffer, unsigned int capacity) {
+			const auto& state = static_cast<Endpoint*>(user)->state;
+			const auto value = state.find(type);
+			if (value == state.end() || value->second.size() > capacity) {
+				return -1;
+			}
+			memcpy(buffer, value->second.data(), value->second.size());
+			return (int)value->second.size();
+		};
+		callbacks.statePutFunction = [](ZT_Node*, void*, void*, ZT_StateObjectType, const uint64_t[2], const void*,
+										int) {};
+		// The simulated wire: the root is always reachable, direct traffic only while both ends allow it, and only
+		// sends through the current local socket (or -1, the default) leave the host.
+		callbacks.wirePacketSendFunction = [](ZT_Node*, void* user, void*, int64_t localSocket,
+											  const sockaddr_storage* address, const void* bytes, unsigned int length,
+											  unsigned int) {
+			Endpoint& from = *static_cast<Endpoint*>(user);
+			from.lastRoute = *reinterpret_cast<const InetAddress*>(address);
+			if (from.offline || (localSocket != -1 && localSocket != from.socket)) {
+				return 0;
+			}
+			for (Endpoint* to : from.remotes) {
+				if ((to->root && from.noRoot) || (from.root && to->noRoot)) {
+					continue;
+				}
+				if (to->address == from.lastRoute && (from.root || to->root || (from.direct && to->direct))) {
+					to->incoming.emplace_back(from.address, Packet(bytes, length));
+				}
+			}
+			return 0;
+		};
+		callbacks.virtualNetworkFrameFunction = [](ZT_Node*, void* user, void*, uint64_t, void**, uint64_t, uint64_t,
+												   unsigned int, unsigned int, const void* bytes, unsigned int length) {
+			if (length == sizeof(uint64_t)) {
+				memcpy(&static_cast<Endpoint*>(user)->receivedFrame, bytes, length);
+			}
+		};
+		callbacks.virtualNetworkConfigFunction = [](ZT_Node*, void*, void*, uint64_t, void**,
+													ZT_VirtualNetworkConfigOperation,
+													const ZT_VirtualNetworkConfig*) { return 0; };
+		callbacks.eventCallback = [](ZT_Node*, void*, void*, ZT_Event, const void*) {};
+
+		ZT_Node_Config config {};
+		for (Endpoint* endpoint : { &root, &sender, &receiver }) {
+			endpoint->remotes = { &root, &sender, &receiver };
+			endpoint->state[ZT_STATE_OBJECT_PLANET] = std::string((const char*)planet.data(), planet.size());
+			endpoint->node.reset(new Node(endpoint, nullptr, &config, &callbacks, now));
+		}
+		const uint64_t nwid = (root.node->address() << 24) | 1;
+		for (Endpoint* endpoint : { &sender, &receiver }) {
+			NetworkConfig nc;
+			nc.networkId = nwid;
+			nc.issuedTo = endpoint->node->identity().address();
+			nc.type = ZT_NETWORK_TYPE_PUBLIC;
+			nc.ruleCount = 1;
+			nc.rules[0].t = ZT_NETWORK_RULE_ACTION_ACCEPT;
+			Dictionary<ZT_NETWORKCONFIG_DICT_CAPACITY> dictionary;
+			require(nc.toDictionary(dictionary, false), "Network configuration failed");
+			endpoint->state[ZT_STATE_OBJECT_NETWORK_CONFIG] = std::string(dictionary.data(), dictionary.sizeBytes());
+			require(endpoint->node->join(nwid, nullptr, nullptr) == ZT_RESULT_OK, "Network join failed");
+		}
+
+		volatile int64_t deadline;
+		const auto drain = [&] {
+			unsigned int delivered = 0;
+			while (! root.incoming.empty() || ! sender.incoming.empty() || ! receiver.incoming.empty()) {
+				require(++delivered < 1000, "Packet exchange did not settle");
+				for (Endpoint* endpoint : { &root, &sender, &receiver }) {
+					if (! endpoint->incoming.empty()) {
+						const auto incoming = endpoint->incoming.front();
+						endpoint->incoming.pop_front();
+						require(
+							endpoint->node->processWirePacket(
+								nullptr, now, endpoint->socket, &incoming.first, incoming.second.data(),
+								incoming.second.size(), &deadline)
+								== ZT_RESULT_OK,
+							"Packet delivery failed");
+					}
+				}
+			}
+		};
+		const auto background = [&] {
+			for (Endpoint* endpoint : { &root, &sender, &receiver }) {
+				require(
+					endpoint->node->processBackgroundTasks(nullptr, now, &deadline) == ZT_RESULT_OK,
+					"Background tasks failed");
+			}
+			drain();
+		};
+		uint64_t sequence = 0;
+		const auto sendFrame = [&] {
+			++sequence;
+			sender.lastRoute = InetAddress();
+			require(
+				sender.node->processVirtualNetworkFrame(
+					nullptr, now, nwid, MAC(sender.node->identity().address(), nwid).toInt(),
+					MAC(receiver.node->identity().address(), nwid).toInt(), 0x88b5, 0, &sequence, sizeof(sequence),
+					&deadline)
+					== ZT_RESULT_OK,
+				"Frame submission failed");
+			const InetAddress route = sender.lastRoute;
+			drain();
+			return route;
+		};
+		const auto senderKnowsPathTo = [&](const InetAddress& address) {
+			bool found = false;
+			ZT_PeerList* const peers = sender.node->peers();
+			for (unsigned long i = 0; peers && i < peers->peerCount; ++i) {
+				if (peers->peers[i].address != receiver.node->address()) {
+					continue;
+				}
+				for (unsigned int j = 0; j < peers->peers[i].pathCount; ++j) {
+					found |= (*reinterpret_cast<const InetAddress*>(&peers->peers[i].paths[j].address) == address);
+				}
+			}
+			sender.node->freeQueryResult(peers);
+			return found;
+		};
+
+		// Both nodes must be known to the root (as real nodes are) before it can relay between them.
+		const auto rootKnows = [&](uint64_t address) {
+			bool found = false;
+			ZT_PeerList* const peers = root.node->peers();
+			for (unsigned long i = 0; peers && i < peers->peerCount; ++i) {
+				found |= (peers->peers[i].address == address);
+			}
+			root.node->freeQueryResult(peers);
+			return found;
+		};
+		const int64_t startedAt = now;
+		background();
+		while (! (rootKnows(sender.node->address()) && rootKnows(receiver.node->address()))) {
+			require(now - startedAt < ZT_PEER_PING_PERIOD, "Nodes did not contact the root");
+			now += 1000;
+			background();
+		}
+
+		// Establish a direct path between sender and receiver.
+		const SharedPtr<Peer> peer(sender.node->RR->topology->addPeer(
+			nullptr, SharedPtr<Peer>(new Peer(sender.node->RR, sender.node->identity(), receiver.node->identity()))));
+		peer->sendHELLO(nullptr, 1, receiver.address, now);
+		drain();
+		now += 1000;
+		background();
+		require(sendFrame() == receiver.address && receiver.receivedFrame == sequence, "Direct delivery failed");
+		// Two-way traffic makes the peer active, so keepalives (and expired path cleanup) run for it.
+		const uint64_t reply = 0x7265706c79ULL;
+		require(
+			receiver.node->processVirtualNetworkFrame(
+				nullptr, now, nwid, MAC(receiver.node->identity().address(), nwid).toInt(),
+				MAC(sender.node->identity().address(), nwid).toInt(), 0x88b5, 0, &reply, sizeof(reply), &deadline)
+				== ZT_RESULT_OK,
+			"Reply submission failed");
+		drain();
+		require(sender.receivedFrame == reply, "Direct reply failed");
+
+		// The sender's network changes: it gets a new address and a new socket (the old one is gone), and direct
+		// packets between the two disappear, while the root stays reachable. Without a reset the dead direct path
+		// keeps being used.
+		sender.address = InetAddress("192.0.2.11/9993");
+		sender.socket = 2;
+		sender.direct = false;
+		now += 1000;
+		background();
+		require(
+			sendFrame() == receiver.address && receiver.receivedFrame != sequence,
+			"Expected the stale direct path to be used before the reset");
+
+		// After the reset, the probes through the default socket reach the root at once, so traffic is relayed on
+		// the first attempt instead of after ZT_PEER_PATH_EXPIRATION.
+		sender.node->resetPhysicalPaths(nullptr, now);
+		drain();
+		const InetAddress firstRoute = sendFrame();
+		require(
+			firstRoute == root.address && receiver.receivedFrame == sequence,
+			"Traffic was not relayed right after resetPhysicalPaths()");
+
+		// Another change where the first probes are lost: a root whose paths were all reset must be retried at the
+		// short interval, through the default socket even when keepalives to its reset paths (whose sockets are
+		// gone) are due, instead of waiting for the long upstream ping interval.
+		sender.address = InetAddress("192.0.2.21/9993");
+		sender.socket = 3;
+		sender.offline = true;
+		sender.node->resetPhysicalPaths(nullptr, now);
+		drain();
+		sender.offline = false;
+		now += ZT_PATH_HEARTBEAT_PERIOD;
+		const int64_t lostAt = now;
+		bool relayed = false;
+		while (now - lostAt < ZT_PATH_HEARTBEAT_PERIOD) {
+			now += 1000;
+			background();
+			if (sendFrame() == root.address && receiver.receivedFrame == sequence) {
+				relayed = true;
+				break;
+			}
+		}
+		require(relayed, "Recovery stalled after the first probes were lost");
+
+		// The unreachable direct path is reset, not forgotten: it stays known across keepalive passes...
+		now += 2 * ZT_PATH_HEARTBEAT_PERIOD;
+		background();
+		require(
+			senderKnowsPathTo(receiver.address),
+			"resetPhysicalPaths() discarded a path that may become reachable again");
+		require(sendFrame() == root.address && receiver.receivedFrame == sequence, "Relaying stopped too early");
+
+		// ...so direct delivery resumes, through the new socket, as soon as it answers again.
+		sender.direct = true;
+		const int64_t restoredAt = now;
+		bool direct = false;
+		while (now - restoredAt < 2 * ZT_PATH_HEARTBEAT_PERIOD) {
+			if (sendFrame() == receiver.address && receiver.receivedFrame == sequence) {
+				direct = true;
+				break;
+			}
+			now += 1000;
+			background();
+		}
+		require(direct, "Direct delivery did not resume after the path recovered");
+
+		// The receiver's NAT mapping moves to a new port on the same IP while the sender resets. The live path to
+		// the old port was reset, so it must not stop the sender from learning the new endpoint.
+		const InetAddress oldReceiverAddress = receiver.address;
+		receiver.address = InetAddress("192.0.2.2/9994");
+		sender.node->resetPhysicalPaths(nullptr, now);
+		drain();
+		const uint64_t moved = 0x6d6f766564ULL;
+		require(
+			receiver.node->processVirtualNetworkFrame(
+				nullptr, now, nwid, MAC(receiver.node->identity().address(), nwid).toInt(),
+				MAC(sender.node->identity().address(), nwid).toInt(), 0x88b5, 0, &moved, sizeof(moved), &deadline)
+				== ZT_RESULT_OK,
+			"Reply submission failed");
+		drain();
+		const int64_t movedAt = now;
+		bool learned = false;
+		while (now - movedAt < 5000) {
+			if (sendFrame() == receiver.address && receiver.receivedFrame == sequence) {
+				learned = true;
+				break;
+			}
+			now += 1000;
+			background();
+		}
+		require(learned, "A reset path blocked learning the peer's new port");
+
+		// With no relay reachable (e.g. a LAN without internet) and the reset's probes lost, the last resort must
+		// still use the healthy direct path instead of holding traffic back.
+		now += 1000;
+		background();
+		sender.noRoot = true;
+		sender.offline = true;
+		sender.node->resetPhysicalPaths(nullptr, now);
+		drain();
+		sender.offline = false;
+		require(
+			sendFrame() == receiver.address && receiver.receivedFrame == sequence,
+			"A reset blocked a healthy direct path while no relay was reachable");
+		sender.noRoot = false;
+
+		// A reset path is remembered only until it has been silent for ZT_PEER_PATH_EXPIRATION.
+		require(senderKnowsPathTo(oldReceiverAddress), "Expected the path to the old port to be remembered");
+		const int64_t forgetFrom = now;
+		while (now - forgetFrom <= ZT_PEER_PATH_EXPIRATION + ZT_PATH_HEARTBEAT_PERIOD) {
+			now += ZT_PATH_HEARTBEAT_PERIOD;
+			background();
+			require(sendFrame() == receiver.address && receiver.receivedFrame == sequence, "Direct delivery failed");
+		}
+		require(! senderKnowsPathTo(oldReceiverAddress), "A dead reset path was kept beyond ZT_PEER_PATH_EXPIRATION");
+	}
+	catch (const std::exception& error) {
+		std::cout << "FAILED: " << error.what() << std::endl;
+		return -1;
+	}
+	std::cout << "OK" << std::endl;
+	return 0;
+}
+
 static int testOther()
 {
 	char buf[1024];
@@ -1671,6 +1990,7 @@ int main(int argc, char** argv)
 	r |= testOther();
 	r |= testCrypto();
 	r |= testPacket();
+	r |= testResetPhysicalPaths();
 	r |= testIdentity();
 	r |= testCertificate();
 	r |= testPhy();
