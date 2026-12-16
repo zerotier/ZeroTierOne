@@ -13,11 +13,13 @@
 
 ## About
 
-ZeroTier is a smart programmable Ethernet switch for planet Earth. It allows all networked devices, VMs, containers, and applications to communicate as if they all reside in the same physical data center or cloud region.
+ZeroTier delivers end-to-end quantum-secure networking that connects your devices, clouds, and teams anywhere in the world. Skip the legacy hardware and fragile VPNs.
 
-This is accomplished by combining a cryptographically addressed and secure peer-to-peer network (termed VL1) with an Ethernet emulation layer somewhat similar to VXLAN (termed VL2). Our VL2 Ethernet virtualization layer includes advanced enterprise SDN features like fine grained access control rules for network micro-segmentation and security monitoring.
+With ZeroTier One and ZeroTier Quantum, you replace physical network boundaries with cryptographic identity and direct peer-to-peer connections.
 
-All ZeroTier traffic is encrypted end-to-end using secret keys that only you control. Most traffic flows peer-to-peer, though we offer free (but slow) relaying for users who cannot establish peer-to-peer connections.
+Deploy in minutes on the infrastructure you already run.
+
+Enforce policy locally at every endpoint, scale from 10 nodes to millions, and protect your data against today’s threats and tomorrow’s quantum attacks.
 
 Apps for Android and iOS are available for free in the Google Play and Apple app stores.
 
