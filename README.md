@@ -1,4 +1,19 @@
-# ZeroTier - Global Area Networking
+<p align="center">
+  <img src="artwork/ZeroTierIcon512x512.png" alt="ZeroTier" width="120">
+</p>
+
+<h1 align="center">ZeroTier One</h1>
+
+<p align="center"><em>Global Area Networking</em></p>
+
+<p align="center">
+  <a href="https://github.com/zerotier/ZeroTierOne/actions/workflows/build.yml"><img src="https://github.com/zerotier/ZeroTierOne/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/zerotier/ZeroTierOne/actions/workflows/validate.yml"><img src="https://github.com/zerotier/ZeroTierOne/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <a href="https://github.com/zerotier/ZeroTierOne/releases"><img src="https://img.shields.io/github/v/release/zerotier/ZeroTierOne?label=release&color=1a3d8f" alt="Latest release"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MPL--2.0%20%2B%20source--available-blue" alt="License"></a>
+  <a href="https://docs.zerotier.com"><img src="https://img.shields.io/badge/docs-docs.zerotier.com-1a3d8f" alt="Documentation"></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20BSD%20%7C%20Android%20%7C%20iOS-lightgrey" alt="Platforms">
+</p>
 
 ## Quick Links
 
@@ -8,7 +23,7 @@
 * [Downloads](https://www.zerotier.com/download/)
 * [Service API Reference](service/README.md)
 * [Network Controller](nonfree/controller/README.md)
-* [Commercial Support](https://www.zerotier.com/contact)
+* [Commercial Support](https://www.zerotier.com/support/)
 * [License Information](#license)
 
 ## About
@@ -25,7 +40,7 @@ For repository layout, build instructions, platform requirements, and informatio
 
 ## License
 
-See [LICENSE-MPL.txt](LICENSE-MPL.txt) for all code in node/, osdep/. service/, and everywhere else except ext/ and nonfree/.
+See [LICENSE-MPL.txt](LICENSE-MPL.txt) for all code in node/, osdep/, service/, and everywhere else except ext/ and nonfree/.
 
 See [nonfree/LICENSE.md](nonfree/LICENSE.md) for all non-free ("source available") portions of this repository.
 
