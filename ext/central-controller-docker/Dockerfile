@@ -44,8 +44,8 @@ RUN ldd build-cmake/zerotier-one | awk '/=> \//{print $3}' | xargs -r readlink -
     && echo "--- runtime packages ---" && cat /opt/runtime-pkgs.txt
 
 # ---------------------------------------------------------------------------
-FROM golang:1.24-bookworm AS go_base
-RUN GOFLAGS='-p=1' go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+FROM golang:1.27.3-trixie AS go_base
+RUN GOFLAGS='-p=1' go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
 
 # ---------------------------------------------------------------------------
 FROM debian:trixie AS runtime
