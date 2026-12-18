@@ -29,6 +29,7 @@
 #include <sched.h>
 #include <set>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -299,6 +300,23 @@ bool BSDEthernetTap::removeIp(const InetAddress& ip)
 	return false;
 }
 
+// Prefix length of a netmask from getifaddrs(). BSD kernels hand netmasks
+// out as in the routing table: OpenBSD leaves sa_family unset (AF_UNSPEC)
+// and trims trailing zero bytes from sa_len (an IPv4 /24 netmask has
+// sa_len 7), so only the bytes inside sa_len are read.
+static unsigned int _bsdNetmaskBits(const struct sockaddr* nm, int family)
+{
+	const unsigned int off = (family == AF_INET) ? (unsigned int)offsetof(struct sockaddr_in, sin_addr) : (unsigned int)offsetof(struct sockaddr_in6, sin6_addr);
+	const unsigned int alen = (family == AF_INET) ? 4 : 16;
+	const unsigned char* b = (const unsigned char*)nm;
+	unsigned int bits = 0;
+	for (unsigned int i = 0; (i < alen) && ((off + i) < (unsigned int)nm->sa_len); ++i) {
+		for (unsigned char c = b[off + i]; c; c &= (unsigned char)(c - 1))
+			++bits;
+	}
+	return bits;
+}
+
 std::vector<InetAddress> BSDEthernetTap::ips() const
 {
 	uint64_t now = OSUtils::now();
@@ -316,19 +334,15 @@ std::vector<InetAddress> BSDEthernetTap::ips() const
 
 	struct ifaddrs* p = ifa;
 	while (p) {
-		if ((! strcmp(p->ifa_name, _dev.c_str())) && (p->ifa_addr) && (p->ifa_netmask) && (p->ifa_addr->sa_family == p->ifa_netmask->sa_family)) {
+		if ((! strcmp(p->ifa_name, _dev.c_str())) && (p->ifa_addr) && (p->ifa_netmask) && ((p->ifa_addr->sa_family == p->ifa_netmask->sa_family) || (p->ifa_netmask->sa_family == AF_UNSPEC))) {
 			switch (p->ifa_addr->sa_family) {
 				case AF_INET: {
 					struct sockaddr_in* sin = (struct sockaddr_in*)p->ifa_addr;
-					struct sockaddr_in* nm = (struct sockaddr_in*)p->ifa_netmask;
-					r.push_back(InetAddress(&(sin->sin_addr.s_addr), 4, Utils::countBits((uint32_t)nm->sin_addr.s_addr)));
+					r.push_back(InetAddress(&(sin->sin_addr.s_addr), 4, _bsdNetmaskBits(p->ifa_netmask, AF_INET)));
 				} break;
 				case AF_INET6: {
 					struct sockaddr_in6* sin = (struct sockaddr_in6*)p->ifa_addr;
-					struct sockaddr_in6* nm = (struct sockaddr_in6*)p->ifa_netmask;
-					uint32_t b[4];
-					memcpy(b, nm->sin6_addr.s6_addr, sizeof(b));
-					r.push_back(InetAddress(sin->sin6_addr.s6_addr, 16, Utils::countBits(b[0]) + Utils::countBits(b[1]) + Utils::countBits(b[2]) + Utils::countBits(b[3])));
+					r.push_back(InetAddress(sin->sin6_addr.s6_addr, 16, _bsdNetmaskBits(p->ifa_netmask, AF_INET6)));
 				} break;
 			}
 		}
