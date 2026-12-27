@@ -470,7 +470,13 @@ void BSDEthernetTap::threadMain() throw()
 			for (;;) {
 				FD_SET(_shutdownSignalPipe[0], &readfds);
 				FD_SET(_fd, &readfds);
-				select(nfds, &readfds, &nullfds, &nullfds, (struct timeval*)0);
+				if (select(nfds, &readfds, &nullfds, &nullfds, (struct timeval*)0) < 0) {
+					// readfds is only valid if select() succeeded: on error it's left
+					// as set above, which would look like a shutdown request.
+					if (errno == EINTR)
+						continue;
+					break;
+				}
 
 				if (FD_ISSET(_shutdownSignalPipe[0], &readfds))	  // writes to shutdown pipe terminate thread
 					break;
