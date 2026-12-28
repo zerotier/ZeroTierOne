@@ -52,6 +52,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <map>
 #include <set>
 #include <string>
@@ -428,7 +429,21 @@ class Binder {
 
 		// Save bindings that are still valid, close those that are not
 		for (unsigned int b = 0; b < oldBindingCount; ++b) {
-			if (localIfAddrs.find(_bindings[b].address) != localIfAddrs.end()) {
+			const auto current = localIfAddrs.find(_bindings[b].address);
+			bool keep = (current != localIfAddrs.end());
+#ifdef __LINUX__
+			// SO_BINDTODEVICE follows the ifindex, even if PPP reuses the name and IP.
+			if (keep && ! current->second.empty()) {
+				char dev[IFNAMSIZ] = {};
+				socklen_t len = sizeof(dev);
+				const int fd = (int)Phy<PHY_HANDLER_TYPE>::getDescriptor(_bindings[b].udpSock);
+				if (getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, dev, &len) == 0)
+					keep = ! len || current->second == dev;
+				else
+					keep = errno != ENODEV;
+			}
+#endif
+			if (keep) {
 				if (_bindingCount != b)
 					_bindings[(unsigned int)_bindingCount] = _bindings[b];
 				++_bindingCount;
