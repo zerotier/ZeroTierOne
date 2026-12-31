@@ -219,13 +219,11 @@ class OSUtils {
 	{
 #ifdef __WINDOWS__
 		FILETIME ft;
-		SYSTEMTIME st;
 		ULARGE_INTEGER tmp;
-		GetSystemTime(&st);
-		SystemTimeToFileTime(&st, &ft);
+		GetSystemTimeAsFileTime(&ft);
 		tmp.LowPart = ft.dwLowDateTime;
 		tmp.HighPart = ft.dwHighDateTime;
-		return (int64_t)(((tmp.QuadPart - 116444736000000000LL) / 10000L) + st.wMilliseconds);
+		return (int64_t)((tmp.QuadPart - 116444736000000000ULL) / 10000ULL);
 #else
 		struct timeval tv;
 		gettimeofday(&tv, (struct timezone*)0);
